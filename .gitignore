@@ -1,0 +1,4 @@
+sw_config.ps1
+last-success.txt
+last-run.json
+collector.lock

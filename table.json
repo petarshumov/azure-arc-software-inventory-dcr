@@ -1,0 +1,28 @@
+{
+  "properties": {
+    "schema": {
+      "name": "SoftwareInventory_CL",
+      "columns": [
+        {"name": "TimeGenerated", "type": "dateTime"},
+        {"name": "TimeCollected", "type": "dateTime"},
+        {"name": "RunId", "type": "string"},
+        {"name": "ChunkId", "type": "int"},
+        {"name": "ChunkCount", "type": "int"},
+        {"name": "ResourceId", "type": "string"},
+        {"name": "Host", "type": "string"},
+        {"name": "CollectorRev", "type": "int"},
+        {"name": "Mode", "type": "int"},
+        {"name": "Scope", "type": "string"},
+        {"name": "Kind", "type": "string"},
+        {"name": "Name", "type": "string"},
+        {"name": "Version", "type": "string"},
+        {"name": "Publisher", "type": "string"},
+        {"name": "InstallDate", "type": "string"},
+        {"name": "InstallLocation", "type": "string"},
+        {"name": "SourcePath", "type": "string"},
+        {"name": "UninstallString", "type": "string"},
+        {"name": "Meta", "type": "dynamic"}
+      ]
+    }
+  }
+}

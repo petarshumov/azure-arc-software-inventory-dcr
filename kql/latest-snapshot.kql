@@ -1,0 +1,13 @@
+// latest complete run per host
+let snap = SoftwareInventory_CL
+    | where TimeGenerated > ago(30h)
+    | summarize chunks = dcount(ChunkId), declared = max(ChunkCount),
+        done = countif(Kind == 'sentinel' and Name == '_probe_run'),
+        min_t = min(TimeGenerated) by ResourceId, RunId
+    | where chunks == declared and done > 0
+    | summarize arg_max(min_t, RunId) by ResourceId;
+SoftwareInventory_CL
+| where TimeGenerated > ago(30h)
+| join kind=inner snap on ResourceId, RunId
+| where Kind != "sentinel"
+| project-away min_t
