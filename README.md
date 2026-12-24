@@ -6,7 +6,7 @@ The collector runs as SYSTEM from a scheduled task, reads install and runtime ev
 
 ## Files
 
-- `win_sw_collect.ps1`: the rev 7 Windows collector, PowerShell 5.1.
+- `win_sw_collect.ps1`: the rev 7 Windows collector, PowerShell 5.1. Rev 7 is the collector revision in the payload and the table, not the public release tag.
 - `rule.json`: the `kind: Direct` rule body from management API `2023-03-11`.
 - `table.json`: the `SoftwareInventory_CL` table properties from Tables API `2023-09-01`.
 - `kql/run-completeness.kql`: finds runs whose chunks do not cover the declared count or that lack the `_probe_run` sentinel.
@@ -66,7 +66,7 @@ The script reads:
 - Appx and provisioned packages, Chocolatey nuspec files, and the CIM framework class;
 - services, processes, scheduled tasks and global IIS script processor handlers.
 
-It emits a `sentinel` row named `_probe_run` with run counts and the last error. A zero-row run does not advance the daily gate.
+It emits a `sentinel` row named `_probe_run` with run counts and the last error. An early `_probe_start` sentinel opens the run; the completeness query uses `_probe_run` as the completion marker. A zero-row run does not advance the daily gate.
 
 The sample in the field note and this repository use synthetic placeholders. There is no tenant, subscription, workspace, rule id, hostname or endpoint in the code.
 
@@ -76,7 +76,7 @@ The script has a `-SelfTest` switch for the deliberate drift probe described in 
 
 ## KQL
 
-- `kql/run-completeness.kql` returns runs where `dcount(ChunkId)` is below `max(ChunkCount)` or the `_probe_run` sentinel is absent.
+- `kql/run-completeness.kql` returns runs where `dcount(ChunkId)` does not equal `max(ChunkCount)` or the `_probe_run` sentinel is absent.
 - `kql/latest-snapshot.kql` joins the latest complete run per host to its rows.
 
 A 204 per chunk is a receipt, not a complete run. The completeness check counts distinct `ChunkId` against `max(ChunkCount)` and requires the `_probe_run` sentinel. Both queries use a thirty-hour window. The `selftest` rows are excluded so a drift probe does not appear as an incomplete fleet run.
