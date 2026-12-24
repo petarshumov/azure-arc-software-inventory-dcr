@@ -32,6 +32,18 @@ The collector runs as SYSTEM from a scheduled task, reads install and runtime ev
    - `$script:Stream`: `Custom-SoftwareInventory`
 6. Run one host and read the result with the KQL checks.
 
+The two management calls, with placeholder substitution:
+
+```bash
+TABLE_URL="https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.OperationalInsights/workspaces/<workspace-name>/tables/SoftwareInventory_CL?api-version=2023-09-01"
+az rest --method put --url "$TABLE_URL" --body @table.json
+
+DCR_URL="https://management.azure.com/subscriptions/<subscription-id>/resourceGroups/<resource-group>/providers/Microsoft.Insights/dataCollectionRules/<dcr-name>?api-version=2023-03-11"
+az rest --method put --url "$DCR_URL" --body @rule.json
+```
+
+Replace the placeholders in `rule.json` before the PUT: `<region>`, `<workspace-resource-id>`. The table PUT is a full replacement; keep `table.json` as the source of truth.
+
 The rule's stream declaration and the table schema must match the row shape. Undeclared fields still return 204 and are dropped; a scalar of the wrong type lands null. The table declares `TimeCollected` because the stream does; the transform projects it away, so stored rows show null for it.
 
 ## Scheduling
@@ -68,3 +80,11 @@ The script has a `-SelfTest` switch for the deliberate drift probe described in 
 - `kql/latest-snapshot.kql` joins the latest complete run per host to its rows.
 
 A 204 per chunk is a receipt, not a complete run. The completeness check counts distinct `ChunkId` against `max(ChunkCount)` and requires the `_probe_run` sentinel. Both queries use a thirty-hour window. The `selftest` rows are excluded so a drift probe does not appear as an incomplete fleet run.
+
+## Scope
+
+This repository ships the collector, the rule body, the table schema and two KQL checks. It does not ship the dashboard, the alert rule, the discovery/pack side or Linux collectors.
+
+## License
+
+MIT
