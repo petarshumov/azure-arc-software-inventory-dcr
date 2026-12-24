@@ -11,6 +11,14 @@ The collector runs as SYSTEM from a scheduled task, reads install and runtime ev
 - `table.json`: the `SoftwareInventory_CL` table properties from Tables API `2023-09-01`.
 - `kql/run-completeness.kql`: finds runs whose chunks do not cover the declared count or that lack the `_probe_run` sentinel.
 - `kql/latest-snapshot.kql`: returns the latest complete run per host.
+- `sw_config.example.ps1`: the three overrides a deployment needs.
+
+## Requirements
+
+- Windows PowerShell 5.1, run as SYSTEM by a scheduled task.
+- An Azure Arc-enabled Windows server with its system-assigned identity.
+- An Azure CLI session for the deployment steps, with permission to create the table, rule and role assignment.
+- The Logs Ingestion endpoint and rule immutable id from the rule GET.
 
 ## Deploy order
 
@@ -18,13 +26,24 @@ The collector runs as SYSTEM from a scheduled task, reads install and runtime ev
 2. Create the rule with `rule.json` through the management API `2023-03-11`. Replace `<region>` and `<workspace-resource-id>`.
 3. GET the rule and copy `properties.endpoints.logsIngestion` and `properties.immutableId`.
 4. Grant `Monitoring Metrics Publisher` on the rule to the Entra security group that holds the Arc machine identities.
-5. Deploy `win_sw_collect.ps1` and a scheduled task to the host. Set the three placeholders at the top of the script, or put overrides in a `sw_config.ps1` beside it:
+5. Deploy `win_sw_collect.ps1` and a scheduled task to the host. Copy `sw_config.example.ps1` to `sw_config.ps1` beside the collector and set:
    - `$script:Endpoint`: the `logsIngestion` URL, with `https://`
    - `$script:RuleId`: the rule's `immutableId`
    - `$script:Stream`: `Custom-SoftwareInventory`
 6. Run one host and read the result with the KQL checks.
 
-The rule's stream declaration and the table schema must match the row shape. Undeclared fields still return 204 and are dropped; a scalar of the wrong type lands null.
+The rule's stream declaration and the table schema must match the row shape. Undeclared fields still return 204 and are dropped; a scalar of the wrong type lands null. The table declares `TimeCollected` because the stream does; the transform projects it away, so stored rows show null for it.
+
+## Scheduling
+
+The task runs every four hours and exits early until the last successful run is at least twenty hours old. The gate keys on the script hash, so changing the script or `sw_config.ps1` reopens it. A failed, partial or zero-row run does not advance the gate.
+
+```powershell
+schtasks /Create /TN "SoftwareInventoryCollector" /SC HOURLY /MO 4 /RU SYSTEM `
+  /TR "C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\ArcInventory\win_sw_collect.ps1"
+```
+
+Exit codes: `0` for a successful, gated or already-running skip; `1` for a fatal or preflight failure; `2` for a run that did not post successfully. `-Mode 2` filters the machine and user ARP rows to installs outside standard locations or matching development/runtime patterns; other channels are unchanged. Mode 1 is the default and reads everything.
 
 ## The collector
 
@@ -45,12 +64,7 @@ The script has a `-SelfTest` switch for the deliberate drift probe described in 
 
 ## KQL
 
-```kusto
-// runs that are incomplete
-// see kql/run-completeness.kql
+- `kql/run-completeness.kql` returns runs where `dcount(ChunkId)` is below `max(ChunkCount)` or the `_probe_run` sentinel is absent.
+- `kql/latest-snapshot.kql` joins the latest complete run per host to its rows.
 
-// latest complete run per host
-// see kql/latest-snapshot.kql
-```
-
-A 204 per chunk is a receipt, not a complete run. The completeness check counts distinct `ChunkId` against `max(ChunkCount)` and requires the `_probe_run` sentinel.
+A 204 per chunk is a receipt, not a complete run. The completeness check counts distinct `ChunkId` against `max(ChunkCount)` and requires the `_probe_run` sentinel. Both queries use a thirty-hour window. The `selftest` rows are excluded so a drift probe does not appear as an incomplete fleet run.

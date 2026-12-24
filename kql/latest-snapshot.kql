@@ -1,6 +1,11 @@
 // latest complete run per host
+let selftest = SoftwareInventory_CL
+    | where TimeGenerated > ago(30h)
+    | where Kind == 'selftest'
+    | project RunId;
 let snap = SoftwareInventory_CL
     | where TimeGenerated > ago(30h)
+    | join kind=leftanti (selftest) on RunId
     | summarize chunks = dcount(ChunkId), declared = max(ChunkCount),
         done = countif(Kind == 'sentinel' and Name == '_probe_run'),
         min_t = min(TimeGenerated) by ResourceId, RunId

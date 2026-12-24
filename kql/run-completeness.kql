@@ -1,5 +1,10 @@
+let selftest = SoftwareInventory_CL
+    | where TimeGenerated > ago(30h)
+    | where Kind == 'selftest'
+    | project RunId;
 SoftwareInventory_CL
 | where TimeGenerated > ago(30h)
+| join kind=leftanti (selftest) on RunId
 | summarize chunks = dcount(ChunkId), declared = max(ChunkCount),
     done = countif(Kind == 'sentinel' and Name == '_probe_run')
     by ResourceId, RunId

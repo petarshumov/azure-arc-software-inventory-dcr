@@ -19,6 +19,9 @@ $script:Deadline    = (Get-Date).AddMinutes(20)
 $script:LastError   = ''
 $script:LastHttp    = 0
 $script:UseProxy    = $null
+$proxySrc           = 'direct'
+$cfgProxy           = $null
+$ridSrc             = ''
 $script:Dropped     = 0
 $script:HivesLoaded = 0
 $script:Channels    = @()
@@ -27,14 +30,24 @@ $script:Azcmagent   = Join-Path $env:ProgramFiles 'AzureConnectedMachineAgent\az
 
 $cfgFile = Join-Path $PSScriptRoot 'sw_config.ps1'
 if (Test-Path -LiteralPath $cfgFile) { . $cfgFile }
+$script:Endpoint = $script:Endpoint.TrimEnd('/')
+if ($script:Endpoint -notmatch '^https://') {
+    [Console]::Out.WriteLine('FATAL=endpoint_must_be_https')
+    exit 1
+}
 
 $script:GateKey = $script:Rev.ToString()
 try {
     $h1 = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
     $h2 = ''
     if (Test-Path -LiteralPath $cfgFile) { $h2 = (Get-FileHash -LiteralPath $cfgFile -Algorithm SHA256).Hash }
-    $script:GateKey = $h1.Substring(0, 16) + $h2.Substring(0, 8)
-} catch {}
+    if (-not $h1) { throw 'empty script hash' }
+    $script:GateKey = $h1.Substring(0, 16)
+    if ($h2.Length -ge 8) { $script:GateKey += $h2.Substring(0, 8) }
+} catch {
+    [Console]::Out.WriteLine("FATAL=gate_key: $($_.Exception.Message)")
+    exit 1
+}
 
 if (-not [Environment]::Is64BitProcess) {
     $sys = Join-Path $env:SystemRoot 'SysNative\WindowsPowerShell\v1.0\powershell.exe'
@@ -58,21 +71,32 @@ function Fail([string]$why) {
     [Console]::Out.WriteLine("FATAL=$why")
     $cf = 1
     if ($prev -and $prev.consecutiveFailures) { $cf = [int]$prev.consecutiveFailures + 1 }
-    Write-RunSummary 'fatal' @{ error = $why; lastHttp = $script:LastHttp; lastError = $script:LastError; proxySrc = $proxySrc; cfgProxy = $cfgProxy; ridSrc = $ridSrc; runId = $script:RunId; consecutiveFailures = $cf; prev = $prevSummary }
+    Write-RunSummary 'fatal' @{ error = $why; lastHttp = $script:LastHttp; lastError = $script:LastError; proxySrc = $proxySrc; cfgProxy = (Hide-ProxyCredentials $cfgProxy); ridSrc = $ridSrc; runId = $script:RunId; consecutiveFailures = $cf; prev = $prevSummary }
     Emit 'FATAL' $why
     exit 1
 }
 function Add-Channel([string]$name, [int]$rows, [string]$status, [long]$ms) {
     $script:Channels += @{ name = $name; rows = $rows; status = $status; ms = $ms }
 }
+function Hide-ProxyCredentials([string]$u) {
+    if (-not $u) { return $u }
+    return ($u -replace '^(https?://)[^@/]*@', '$1')
+}
 
 $lockStream = $null
 try {
     $lockStream = [IO.File]::Open($script:LockFile, 'OpenOrCreate', 'ReadWrite', 'None')
 } catch {
-    Write-RunSummary 'skipped_lock' @{}
-    Emit 'SKIPPED' 'already_running'
-    exit 0
+    $ex = $_.Exception
+    $sharing = ($ex -is [System.IO.IOException]) -and (($ex.HResult -band 0xFFFF) -eq 32)
+    if ($sharing) {
+        Write-RunSummary 'skipped_lock' @{}
+        Emit 'SKIPPED' 'already_running'
+        exit 0
+    }
+    Write-RunSummary 'lock_error' @{ error = $ex.Message }
+    Emit 'ERROR' 'lock_open_failed'
+    exit 1
 }
 
 $prev = $null
@@ -228,7 +252,7 @@ $probeRow = [pscustomobject]@{
     ResourceId = $script:Rid; Host = $env:COMPUTERNAME; CollectorRev = $script:Rev; Mode = [int]$Mode
     Scope = 'machine'; Kind = 'sentinel'; Name = '_probe_start'; Version = '0'; Publisher = ''
     InstallDate = ''; InstallLocation = ''; SourcePath = 'sentinel-start'; UninstallString = ''
-    Meta = @{ gateKey = $script:GateKey; phase = 'start'; proxySrc = $proxySrc; cfgProxy = $cfgProxy; ridSrc = $ridSrc }
+    Meta = @{ gateKey = $script:GateKey; phase = 'start'; proxySrc = $proxySrc; cfgProxy = (Hide-ProxyCredentials $cfgProxy); ridSrc = $ridSrc }
 }
 if (-not (Send-Chunk @($probeRow))) {
     $why = 'send-failed'
